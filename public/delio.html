@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Agenda de Delio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="logo.png">
+<style>
+@font-face{font-family:Bodoni;src:url(bodoni.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:Barlow;src:url(barlow-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Barlow;src:url(barlow-600.woff2) format("woff2");font-weight:600 700;font-display:swap}
+:root{color-scheme:light;--se:Bodoni,Didot,Georgia,serif;--sa:Barlow,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:#000;font:17px/1.5 var(--sa);overflow-x:clip}
+h1,h2,h3{font-family:var(--se);font-weight:500;line-height:1.1;margin:0}h2{font-size:32px;margin:40px 0 14px}h3{font-size:24px}p{margin:0}
+header{background:#000;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header h1{font-size:26px}header button{background:none;color:#fff;border-color:#fff;min-height:44px;padding:6px 16px;width:auto}
+main{max-width:680px;margin:auto;padding:0 18px 80px}
+button,.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:10px 16px;border:1px solid #000;background:#fff;color:#000;font:600 17px/1.2 var(--sa);text-decoration:none;text-align:center;cursor:pointer}
+.solid{background:#000;color:#fff}button[disabled]{opacity:.5}
+:focus-visible{outline:2px solid #000;outline-offset:3px}
+label{display:grid;gap:6px;font-weight:600}
+input,select{width:100%;min-height:52px;padding:8px 12px;border:1px solid #000;border-radius:0;background:#fff;color:#000;font:16px var(--sa)}
+form{display:grid;gap:16px}#fe{max-width:400px;margin:48px auto}
+.t{border:1px solid #000;padding:18px;display:grid;gap:12px;margin-bottom:14px}
+.t.pend{border-width:4px}.t.mira{outline:3px solid #000;outline-offset:4px}
+.t p{overflow-wrap:anywhere}.t .q{font-size:20px;font-weight:600;line-height:1.3}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.av{font-weight:600}.av:empty{display:none}
+</style></head><body>
+<header><h1>Agenda de Delio</h1><button id="salir" hidden>Salir</button></header>
+<main>
+<form id="fe" hidden><h2 style="margin:0">Entrá con tu clave</h2><p>La sesión queda abierta en este celular.</p><input type="text" name="usuario" value="delio" autocomplete="username" hidden><label>Clave<input id="clave" type="password" autocomplete="current-password" required></label><p class="av" id="ae" role="alert"></p><button class="solid">Entrar</button></form>
+<div id="ag" hidden>
+<p class="av" id="aviso" role="alert" style="margin-top:24px"></p>
+<h2>Pedidos por confirmar</h2><div id="pend"></div>
+<h2>Turnos confirmados</h2><div id="ok"></div>
+<h2>Anotar un turno a mano</h2>
+<form id="fm"><p>Para turnos que te piden por teléfono o en persona.</p><label>Nombre<input id="m-nom" maxlength="60" placeholder="Opcional"></label><label>Día<input id="m-dia" type="date" required></label><div class="dos"><label>Hora<select id="m-hora"></select></label><label>Duración<select id="m-dur"></select></label></div><p class="av" id="am" role="alert"></p><button class="solid">Anotar turno</button></form>
+</div></main>
+<script type="module">
+import {DUR,hm,gs,cuando,ahora} from './reglas.js';
+const $=i=>document.getElementById(i);
+const el=(t,p={},...h)=>{const e=Object.assign(document.createElement(t),p);e.append(...h);return e};
+let L=[],mira=location.hash.slice(1),recien='';
+async function api(ruta,b){
+ let r,j;try{r=await fetch('/api/'+ruta,b?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}:{});j=await r.json()}catch{throw Error('No hay conexión. Probá de nuevo.')}
+ if(r.status===401&&ruta!=='entrar')entrada();
+ if(!r.ok)throw Error(j.error);return j;
+}
+function entrada(){$('ag').hidden=$('salir').hidden=true;$('fe').hidden=false}
+const dur=()=>el('select',{},...DUR.map(([v,t])=>el('option',{value:v,textContent:t})));
+const chat=(t,txt,m,c='btn')=>el('a',{className:c,href:'https://wa.me/'+t.tel+'?text='+encodeURIComponent(m),textContent:txt});
+const donde=t=>t.casa?'A domicilio':'En la barbería';
+function tarjeta(t){
+ const c=el('div',{className:'t'+(t.estado==='pendiente'?' pend':'')+(t.id===mira?' mira':''),id:'t-'+t.id});
+ c.append(el('p',{className:'q',textContent:cuando(t.dia,t.min)+(t.dur?' ('+(DUR.find(d=>d[0]===t.dur)?.[1]||'')+')':'')}),el('p',{textContent:t.nombre+(t.serv?'. '+t.serv+'. '+gs(t.total)+'.':'')}));
+ if(t.serv)c.append(el('p',{textContent:donde(t)+(t.dir?': '+t.dir:'')+(t.ubi==='wa'?'. Te manda la ubicación por WhatsApp.':'')}));
+ if(t.ubi&&t.ubi!=='wa')c.append(el('a',{className:'btn',href:'https://maps.google.com/?q='+t.ubi,textContent:'Ver ubicación en el mapa'}));
+ const av=el('p',{className:'av',role:'alert'});
+ const hacer=(b,ruta,datos,fin)=>async()=>{b.disabled=true;av.textContent='';try{await api(ruta,datos());fin&&fin();await cargar()}catch(e){av.textContent=e.message;b.disabled=false}};
+ if(t.estado==='pendiente'){
+  const d=dur(),b=el('button',{className:'solid',textContent:'Confirmar turno'});
+  if(t.min!==null)c.append(el('label',{},'¿Cuánto tiempo te lleva?',d));
+  b.onclick=hacer(b,'delio/confirmar',()=>({id:t.id,dur:+d.value}),()=>{recien=mira=t.id});
+  const n=el('button',{textContent:'Borrar pedido'});borrar(n,t,hacer);
+  c.append(av,b,el('div',{className:'dos'},chat(t,'Pedir otra hora',`¡Hola, ${t.nombre}! No puedo a esa hora (${cuando(t.dia,t.min)}). ¿Podés elegir otra? ${location.origin}`),n));
+ }else{
+  if(t.id===recien)c.append(el('h3',{textContent:'Turno confirmado'}),el('p',{textContent:t.min===null?'Coordiná la hora con el cliente.':'Esa hora ya no se ofrece en la página. Falta avisarle al cliente:'}));
+  if(t.tel)c.append(chat(t,'Enviar confirmación al cliente',`¡Hola, ${t.nombre}! Tu turno quedó confirmado: ${cuando(t.dia,t.min)}. ${donde(t)}. Te espero. Delio, Barbero Renda`.replace(t.casa?' Te espero.':'\0',t.casa?' Nos vemos.':''),'btn'+(t.id===recien?' solid':'')));
+  const n=el('button',{textContent:'Cancelar y liberar la hora'});borrar(n,t,hacer);c.append(av,n);
+ }
+ return c;
+}
+// Borrar pide un segundo toque
+function borrar(n,t,hacer){const f=hacer(n,'delio/borrar',()=>({id:t.id}));n.onclick=()=>{n.textContent='Tocá otra vez para borrar';n.onclick=f}}
+function pintar(){
+ const p=L.filter(t=>t.estado==='pendiente'),o=L.filter(t=>t.estado==='ok');
+ $('pend').replaceChildren(...(p.length?p.map(tarjeta):[el('p',{textContent:'No hay pedidos nuevos.'})]));
+ $('ok').replaceChildren(...(o.length?o.map(tarjeta):[el('p',{textContent:'Todavía no hay turnos confirmados.'})]));
+ const m=mira&&$('t-'+mira);if(m)m.scrollIntoView({block:'center'});
+}
+async function cargar(){
+ const nuevo=await api('delio/turnos');
+ $('fe').hidden=true;$('ag').hidden=$('salir').hidden=false;
+ L=nuevo;pintar();
+ $('aviso').textContent=mira&&!L.some(t=>t.id===mira)?'Ese pedido ya no existe o su día ya pasó.':'';
+}
+$('fe').onsubmit=async e=>{e.preventDefault();$('ae').textContent='';try{await api('entrar',{clave:$('clave').value});$('clave').value='';await cargar()}catch(x){$('ae').textContent=x.message}};
+$('salir').onclick=async()=>{try{await api('salir',{});L=[];entrada()}catch(x){$('aviso').textContent=x.message}};
+for(let m=540;m<=1410;m+=30)$('m-hora').append(el('option',{value:m,textContent:hm(m)}));
+$('m-dur').replaceWith(Object.assign(dur(),{id:'m-dur'}));
+$('m-dia').value=$('m-dia').min=ahora().k.replace(/(....)(..)(..)/,'$1-$2-$3');
+$('fm').onsubmit=async e=>{e.preventDefault();$('am').textContent='';try{await api('delio/ocupar',{dia:$('m-dia').value.replace(/-/g,''),min:+$('m-hora').value,dur:+$('m-dur').value,nombre:$('m-nom').value});$('m-nom').value='';mira='';await cargar();$('am').textContent='Turno anotado.'}catch(x){$('am').textContent=x.message}};
+addEventListener('hashchange',()=>{mira=location.hash.slice(1);recien='';cargar().catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('ag').hidden&&!document.activeElement.matches('input,select'))cargar().catch(()=>{})});
+cargar().catch(e=>{if($('fe').hidden){$('ag').hidden=false;$('aviso').textContent=e.message}});
+</script></body></html>
